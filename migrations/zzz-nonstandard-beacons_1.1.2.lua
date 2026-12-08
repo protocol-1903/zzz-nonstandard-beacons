@@ -1,9 +1,18 @@
+---@diagnostic disable: call-non-callable, param-type-mismatch
+---@namespace zzz-nonstandard-beacons
+
+---@type storage
+storage = storage --[[@as storage]]
+
 if not storage.previous_version or storage.previous_version == script.active_mods["zzz-nonstandard-beacons"] then return end
-storage.deathrattles = {}
 
 for index, metadata in pairs(storage) do
   if index ~= "deathrattles" then
     if metadata.beacon.valid and metadata.source.valid and metadata.manager.valid then
+      ---@cast metadata.manager LuaEntity
+      ---@cast metadata.source LuaEntity
+      ---@cast metadata.beacon LuaEntity
+      
       local manager = metadata.beacon.surface.create_entity{
         name = "nsb-internal-manager",
         position = metadata.beacon.position,
@@ -44,20 +53,15 @@ for index, metadata in pairs(storage) do
         metadata.beacon.custom_status = {
           diode = defines.entity_status_diode.red,
           label = {metadata.source.prototype.localised_description}
-        }
+        } --[[@as CustomEntityStatus]]
       end
 
-      manager.get_inventory(defines.inventory.crafter_input).insert{
-        name = "nsb-internal-item",
-        count = 1,
-        health = 0.5,
-      }
-      storage.deathrattles[script.register_on_object_destroyed(manager.get_inventory(defines.inventory.crafter_input)[1].item)] = {beacon = metadata.beacon, source = metadata.source, manager = manager}
       storage[index].manager = manager
     else
       if metadata.beacon.valid then metadata.beacon.destroy() end
       if metadata.source.valid then metadata.source.destroy() end
       if metadata.manager.valid then metadata.manager.destroy() end
+      ---@diagnostic disable-next-line: inject-field
       storage.beacons[index] = nil
     end
   end

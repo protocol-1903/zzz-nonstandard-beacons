@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 2.0.3
+Date: ????
+  Bugfixes:
+    - Fixed a different crash when adding to existing saves. Resolves https://github.com/protocol-1903/bugreports/issues/296
+---------------------------------------------------------------------------------------------------
 Version: 2.0.2
 Date: 2026-12-03
   Bugfixes:
