@@ -1,3 +1,4 @@
+---@diagnostic disable: call-non-callable, param-type-mismatch, inject-field
 ---@namespace zzz-nonstandard-beacons
 
 ---@type storage
