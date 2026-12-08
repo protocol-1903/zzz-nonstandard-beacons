@@ -8,8 +8,8 @@ for index, metadata in pairs(storage) do
   if index ~= "deathrattles" then
     if metadata.beacon.valid and metadata.source.valid and metadata.manager.valid then
       if metadata.source.to_be_deconstructed() then
-        local beacon = metadata.beacon
-        local source = metadata.source
+        local beacon = metadata.beacon --[[@as LuaEntity]]
+        local source = metadata.source --[[@as LuaEntity]]
 
         -- move modules back to the beacon
         for _, item_stack in pairs(source.get_module_inventory().get_contents()) do
@@ -37,7 +37,7 @@ for index, metadata in pairs(storage) do
         if source.prototype.heat_energy_source_prototype then
           source_2.temperature = source.temperature
         elseif source.prototype.fluid_energy_source_prototype then
-          source_2.fluidbox[1] = source.fluidbox[1]
+          source_2.setfluid(1, source.get_fluid(1))
         else -- must be a burner
           source_2.get_fuel_inventory().insert{
             name = source.get_fuel_inventory()[1].name,
