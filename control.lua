@@ -198,7 +198,7 @@ local function attempt_migration(force)
   log("Removed " .. ninjas .. " ninjas")
   log("Nonstandard Beacons: attempting migrations")
   -- attempt to update migrated entities
-  if force or compare(custom_beacon_prototypes, storage.custom_beacon_prototypes) then
+  if force or not compare(custom_beacon_prototypes, storage.custom_beacon_prototypes) then
     log("Migrating beacons")
 
     local beacons_removed = 0
@@ -232,7 +232,9 @@ local function attempt_migration(force)
 
           -- clear storage index
           storage.beacons[index] = nil
+          storage.beacon_pointers[beacon_data.pointer] = nil
         else
+          storage.beacon_pointers[beacon_data.pointer] = index
           if custom_beacon_prototypes[beacon_data.beacon.name].uses_module_effects and not beacon_data.monitor then
             log("Adding monitor for:")
             log(beacon_data.beacon)
@@ -314,9 +316,9 @@ local function attempt_migration(force)
               }
               storage.beacons[beacon.unit_number --[[@as uint]]] = beacon_data
               storage.beacon_pointers[beacon_data.pointer] = beacon.unit_number
-            end
-            if custom_beacon_prototypes[prototype].uses_module_effects then
-              make_custom_variant(storage.beacons[beacon.unit_number --[[@as uint]]])
+              if custom_beacon_prototypes[prototype].uses_module_effects then
+                make_custom_variant(storage.beacons[beacon.unit_number --[[@as uint]]])
+              end
             end
           end
         end

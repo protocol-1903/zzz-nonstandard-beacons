@@ -2,6 +2,7 @@
 Version: 2.0.3
 Date: ????
   Bugfixes:
+    - Properly migrate old beacon system to new system with backpointers
     - Fixed a different crash when adding to existing saves. Resolves https://github.com/protocol-1903/bugreports/issues/296
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.2
