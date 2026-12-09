@@ -234,6 +234,7 @@ local function attempt_migration(force)
           storage.beacons[index] = nil
           storage.beacon_pointers[beacon_data.pointer] = nil
         else
+          beacon_data.pointer = beacon_data.manager.unit_number
           storage.beacon_pointers[beacon_data.pointer] = index
           if custom_beacon_prototypes[beacon_data.beacon.name].uses_module_effects and not beacon_data.monitor then
             log("Adding monitor for:")
@@ -364,6 +365,7 @@ remote.add_interface("nonstandard-beacons", {
 script.on_configuration_changed(function (event)
   log("Nonstandard Beacons: configuration change detected")
   storage.beacons = storage.beacons or {}
+  storage.beacon_pointers = storage.beacon_pointers or {}
   storage.previous_version = script.active_mods["zzz-nonstandard-beacons"]
   storage.watched_beacons = storage.watched_beacons or {}
   attempt_migration(storage.force_migrations)
