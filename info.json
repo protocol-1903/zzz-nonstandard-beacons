@@ -1,6 +1,6 @@
 {
   "name": "zzz-nonstandard-beacons",
-  "version": "2.0.4",
+  "version": "2.1.0",
   "title": "Nonstandard Beacons",
   "description": "Library mod for custom beacons. See mod page or data.lua for documentation for use.",
   "author": "protocol_1903",
