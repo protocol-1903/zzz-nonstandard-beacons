@@ -344,7 +344,7 @@ local function attempt_migration(force)
           storage.beacons[index] = nil
           storage.beacon_pointers[beacon_data.pointer or ""] = nil
         else
-          beacon_data.pointer = beacon_data.manager.unit_number
+          beacon_data.pointer = beacon_data.manager.unit_number --[[@as uint]]
           storage.beacon_pointers[beacon_data.pointer] = index
           if custom_beacon_prototypes[beacon_data.beacon.name].uses_module_effects and not beacon_data.monitor then
             log("Adding monitor for:")
@@ -751,7 +751,7 @@ script.on_nth_tick(ticks_per_update, function (event)
       beacon.set_tooltip_field{
         id = tooltip_id + 1,
         name = {"description.max-energy-consumption"},
-        value = perel.calculate_power(tooltip_data.max_consumption[beacon.quality.name]),
+        value = current_consumption,
         order = 240
       }
       if tooltip_data.drain then
