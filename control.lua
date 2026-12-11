@@ -4,9 +4,121 @@ local mod_data = assert(prototypes.mod_data["zzz-nonstandard-beacons"], "error: 
 local event_filter = assert(mod_data.data.event_filter, "error: nonstandard beacon event filter not found!") --[[@as EventFilter]]
 local deconstruction_filter = assert(mod_data.data.deconstruction_filter, "error: nonstandard beacon deconstruction filter not found!") --[[@as string[] ]]
 local custom_beacon_prototypes = assert(mod_data.data.custom_beacon_prototypes, "error: nonstandard beacon data not found!") --[[@as {[string]: CustomBeaconConfiguration}]]
-local tooltip_fields = assert(mod_data.data.tooltip_fields, "error: nonstandard beacon tooltip fields not found!")
+-- local tooltip_fields = assert(mod_data.data.tooltip_fields, "error: nonstandard beacon tooltip fields not found!")
 
 require "__perel__.util.general"
+
+---@class TooltipField
+---@field low_status                    string
+---@field header                        LocalisedString
+---@field max_consumption               table<QualityID,double>
+---@field drain                         data.Energy?     electric energy source, minimum power draw
+---@field min_working_temperature       LocalisedString? heat energy source,     minimum temperature to function
+---@field max_buffer_temperature        LocalisedString? heat energy source,     maximum temperature in buffer
+---@field maximum_effective_temperature LocalisedString? fluid energy source,    does not burn fluid
+---@field minimum_input_temperature     LocalisedString? fluid energy source,    minimum temperature to function
+---@field maximum_input_temperature     LocalisedString? fluid energy source,    maximum temperature to function
+
+---@type table<string,TooltipField>
+local tooltip_fields = {}
+
+for name in pairs(custom_beacon_prototypes) do
+  local beacon_prototype = prototypes.entity[name]
+  local source_prototype = prototypes.entity[name .. "-source"]
+  local source_type = source_prototype.burner_prototype and "burner" or
+    source_prototype.heat_energy_source_prototype and "heat" or
+    source_prototype.electric_energy_source_prototype and "electric" or
+    source_prototype.fluid_energy_source_prototype and "fluid" or "void"
+  local energy_source = source_type == "burner" and source_prototype.burner_prototype or
+    source_type == "heat" and source_prototype.heat_energy_source_prototype or
+    source_type == "electric" and source_prototype.electric_energy_source_prototype or
+    source_type == "fluid" and source_prototype.fluid_energy_source_prototype or
+    source_prototype.void_energy_source_prototype
+
+  local fuel_categories = source_prototype.burner_prototype and source_prototype.burner_prototype.fuel_categories or {}
+  local fuel_category
+  for category in pairs(fuel_categories) do
+    fuel_category = category
+  end
+  local fluid_filter = (source_prototype.fluid_energy_source_prototype and source_prototype.fluid_energy_source_prototype.fluid_box.filter or {}).name
+  local tooltip_category = helpers.is_valid_sprite_path("tooltip-category-" .. (fuel_category or fluid_filter or "")) and
+    "tooltip-category-" .. (fuel_category or fluid_filter) or "tooltip-category-consumes"
+  tooltip_fields[name] = {
+    low_status = -- status for when power is low
+      source_type == "burner" and "entity-status.no-fuel" or
+      source_type == "fluid" and "entity-status.no-input-fluid" or
+      source_type == "heat" and "entity-status.low-temperature" or
+      source_type == "electric" and "entity-status.low-power" or "",
+    header = {
+      "custom-tooltip.font-header",
+      source_type == "burner" and {
+        "",
+        "[img=" .. tooltip_category .. "] ",
+        {"tooltip-category.consumes"},
+        " ",
+        fuel_category and {"fuel-category-name." .. fuel_category} or ""
+      } or
+      source_type == "fluid" and {
+        "",
+        "[img=" .. tooltip_category .. "] ",
+        {"tooltip-category.consumes"},
+        " ",
+        fluid_filter and {"fluid-name." .. fluid_filter} or {"tooltip-category.fluid"}
+      } or
+      source_type == "heat" and {
+        "",
+        "[img=tooltip-category-heat] ",
+        {"tooltip-category.consumes"},
+        " ",
+        {"tooltip-category.heat"}
+      } or
+      source_type == "electric" and {
+        "",
+        "[img=tooltip-category-electricity] ",
+        {"tooltip-category.consumes"}, 
+        " ",
+        {"tooltip-category.electricity"}
+      } or "",
+    },
+    max_consumption = {}, -- a property of all sources. differs per quality level
+    drain = -- only a property of electric sources
+      source_type == "electric" and perel.calculate_power(source_prototype.electric_energy_source_prototype.drain) or nil,
+    min_working_temperature =
+      source_type == "heat" and energy_source.min_working_temperature and {
+        "",
+        tostring(energy_source.min_working_temperature),
+        {"si-unit-degree-celsius"}
+      } or nil,
+    max_buffer_temperature =
+      source_type == "heat" and energy_source.max_temperature and {
+        "",
+        tostring(energy_source.max_temperature),
+        {"si-unit-degree-celsius"}
+      } or nil,
+    maximum_effective_temperature =
+      source_type == "fluid" and energy_source.maximum_temperature and {
+      "",
+      perel.parse_si(energy_source.maximum_temperature),
+      {"si-unit-degree-celsius"}
+    },
+    minimum_input_temperature =
+      source_type == "fluid" and energy_source.minimum_input_temperature and {
+      "",
+      perel.parse_si(energy_source.minimum_input_temperature),
+      {"si-unit-degree-celsius"}
+    },
+    maximum_input_temperature =
+      source_type == "fluid" and energy_source.maximum_input_temperature and {
+      "",
+      perel.parse_si(energy_source.maximum_input_temperature),
+      {"si-unit-degree-celsius"}
+    }
+  }
+
+  for quality in pairs(prototypes.quality) do
+    tooltip_fields[name].max_consumption[quality] = source_prototype.energy_usage * (source_prototype.quality_affects_energy_usage and 1 or source_prototype.energy_usage_quality_multiplier[quality])
+  end
+end
 
 log("Beacon Data:")
 log(serpent.block(custom_beacon_prototypes))
@@ -34,7 +146,6 @@ end
 ---@field beacon_pointers {[uint]: uint?}
 ---@field custom_beacon_prototypes {[string]: CustomBeaconConfiguration}
 ---@field previous_version string
----@field watched_beacons {[uint]: uint}
 ---@field force_migrations boolean?
 storage = {} --[[@as storage]]
 
@@ -51,7 +162,6 @@ script.on_init(function ()
   storage.beacon_pointers = storage.beacon_pointers or {}
   storage.custom_beacon_prototypes = storage.custom_beacon_prototypes or {}
   storage.previous_version = script.active_mods["zzz-nonstandard-beacons"]
-  storage.watched_beacons = storage.watched_beacons or {}
 end)
 
 ---@param entity LuaEntity?
@@ -232,7 +342,7 @@ local function attempt_migration(force)
 
           -- clear storage index
           storage.beacons[index] = nil
-          storage.beacon_pointers[beacon_data.pointer] = nil
+          storage.beacon_pointers[beacon_data.pointer or ""] = nil
         else
           beacon_data.pointer = beacon_data.manager.unit_number
           storage.beacon_pointers[beacon_data.pointer] = index
@@ -367,7 +477,6 @@ script.on_configuration_changed(function (event)
   storage.beacons = storage.beacons or {}
   storage.beacon_pointers = storage.beacon_pointers or {}
   storage.previous_version = script.active_mods["zzz-nonstandard-beacons"]
-  storage.watched_beacons = storage.watched_beacons or {}
   attempt_migration(storage.force_migrations)
   storage.force_migrations = nil
 end)
@@ -590,45 +699,30 @@ end)
 
 local ticks_per_update = 2
 
--- slow poll entities to check if they are no longer viewed
-script.on_nth_tick(61, function (event)
-  for index, last_tick in pairs(storage.watched_beacons) do
-    if event.tick > last_tick + 600 then
-      local metadata = storage.beacons[index]
-      if metadata and metadata.beacon.valid then
-        local beacon = metadata.beacon
-        beacon.custom_status = beacon.status ~= defines.entity_status.working and {
-          diode = defines.entity_status_diode.red, -- add custom status to reflect source status
-          label = {
-            beacon.to_be_deconstructed() and "entity-status.marked-for-deconstruction" or
-            beacon.get_module_inventory().is_empty() and "entity-status.no-modules-to-transmit" or tooltip_fields[beacon.name].low_status
-          }
-        } or nil -- clears if beacon is working as intended
-      end
-      storage.watched_beacons[index] = nil
-    end
-  end
-end)
-
-do return end
+local tooltip_id = 1903
 
 -- showing custom tooltip data via custom_status
 script.on_nth_tick(ticks_per_update, function (event)
   for _, player in pairs(game.players) do
     if player.valid and player.selected and custom_beacon_prototypes[player.selected.name] then
       local beacon = player.selected
-      storage.watched_beacons[beacon.unit_number --[[@as uint]]] = event.tick
       local metadata = storage.beacons[beacon.unit_number --[[@as uint]]]
       local source = metadata.source
+      local source_type =
+        source.prototype.burner_prototype and "burner" or
+        source.prototype.fluid_energy_source_prototype and "fluid" or
+        source.prototype.heat_energy_source_prototype and "heat" or
+        source.prototype.electric_energy_source_prototype and "electric" or "void"
+      local energy_source =
+        source.prototype.burner_prototype or
+        source.prototype.fluid_energy_source_prototype or
+        source.prototype.heat_energy_source_prototype or
+        source.prototype.electric_energy_source_prototype or
+        source.prototype.void_energy_source_prototype
       local working = source.status == defines.entity_status.working
-      local fuel_inventory = source.get_fuel_inventory()
-      local contents = fuel_inventory and not fuel_inventory.is_empty() and fuel_inventory.get_contents()
-      local fuel = contents and "[item=" .. contents[1].name .. "] x " .. tostring(contents[1].count)
-      local fluid = #source.fluidbox ~= 0 and (source.fluidbox[1] or {}) or nil
-      local max_fluid_per_second = fluid and source.prototype.fluid_energy_source_prototype.fluid_usage_per_tick * 60
       local tooltip_data = tooltip_fields[beacon.name]
-      local current_consumption = source.consumption_bonus == 0 and tooltip_data.max_consumption[beacon.quality.name] or
-        perel.calculate_power(perel.parse_power(tooltip_data.max_consumption[beacon.quality.name]) * (1 + source.consumption_bonus)) ..
+      local current_consumption = source.consumption_bonus == 0 and perel.calculate_power(tooltip_data.max_consumption[beacon.quality.name]) or
+        perel.calculate_power(tooltip_data.max_consumption[beacon.quality.name] * (1 + source.consumption_bonus)) ..
         (source.consumption_bonus > 0 and " (+%d%%)" or source.consumption_bonus <= -0.80000001 and " (%d%% = limit)" or " (%d%%)"):format(source.consumption_bonus * 100) .. (tooltip_data.drain and " + " .. tooltip_data.drain or "")
       if current_consumption:len() > 17 then
         for _ = 38 - current_consumption:len(), 0, -1 do
@@ -636,121 +730,167 @@ script.on_nth_tick(ticks_per_update, function (event)
         end
         current_consumption = "\n" .. current_consumption
       end
+      for id = tooltip_id, tooltip_id + 7 do
+        beacon.clear_tooltip_field(id)
+      end
       beacon.custom_status = {
         diode = working and defines.entity_status_diode.green or defines.entity_status_diode.red,
         label = {
-          "", -- concatenate strings
-          { -- entity status (actual)
-            working and "entity-status.working" or
-            beacon.to_be_deconstructed() and "entity-status.marked-for-deconstruction" or
-            beacon.get_module_inventory().is_empty() and "entity-status.no-modules-to-transmit" or
-            tooltip_data.low_status or "unknown-status"
-          },
-          "\n",
-          tooltip_data.header, -- consumes ___
-          "\n",
-          { -- max consumption
-            "",
-            {"description.max-energy-consumption"},
-            ": ",
-            {
-              "custom-tooltip.font-normal",
-              current_consumption
-            }
-          },
-          tooltip_data.drain and { -- min consumption, if appliccable
-            "",
-            "\n",
-            {"description.min-energy-consumption"},
-            ": ",
-            {
-              "custom-tooltip.font-normal",
-              tooltip_data.drain
-            }
-          } or "",
-          fuel and {
-            "",
-            "\n",
-            {"gui.fuel"},
-            ": ",
-            {
-              "custom-tooltip.font-normal",
-              fuel
-            },
-          } or "",
-          source.temperature and {
-            "",
-            "\n",
-            {"description.temperature"},
-            ": ",
-            {
-              "custom-tooltip.font-normal",
-              {
-                "",
-                perel.parse_si(source.temperature),
-                {"si-unit-degree-celsius"}
-              }
-            },
-            tooltip_data.min_temperature
-          } or "",
-          fluid and {
-            "",
-            "\n",
-            {"description.fluid-consumption"},
-            ": ",
-            {
-              "custom-tooltip.font-normal",
-              {
-                "description.of",
-                {
-                  "",
-                  ("%d"):format(working and max_fluid_per_second or 0),
-                  {"per-second-suffix"}
-                },
-                {
-                  "",
-                  ("%d"):format(max_fluid_per_second),
-                  {"per-second-suffix"}
-                }
-              }
-            },
-            fluid.amount and {
-              "",
-              "\n",
-              prototypes.fluid[fluid.name].localised_name,
-              ": ",
-              {
-                "custom-tooltip.font-normal",
-                {
-                  "description.of",
-                  ("%d"):format(fluid.amount),
-                  ("%d"):format(source.fluidbox.get_capacity(1))
-                }
-              },
-            } or "",
-            fluid.temperature and {
-              "",
-              "\n",
-              {
-                "description.fluid-temperature",
-                prototypes.fluid[fluid.name].localised_name
-              },
-              ": ",
-              {
-                "custom-tooltip.font-normal",
-                {
-                  "",
-                  ("%.2f"):format(fluid.temperature),
-                  {"si-unit-degree-celsius"}
-                }
-              }
-            } or "",
-            tooltip_data.max_temperature
-          } or ""
+          working and "entity-status.working" or
+          beacon.to_be_deconstructed() and "entity-status.marked-for-deconstruction" or
+          beacon.get_module_inventory().is_empty() and "entity-status.no-modules-to-transmit" or
+          tooltip_data.low_status or "unknown-status"
         }
       }
+      beacon.set_tooltip_field{
+        id = tooltip_id,
+        name = "",
+        value = tooltip_data.header,
+        order = 240
+      }
+      beacon.set_tooltip_field{
+        id = tooltip_id + 1,
+        name = {"description.max-energy-consumption"},
+        value = perel.calculate_power(tooltip_data.max_consumption[beacon.quality.name]),
+        order = 240
+      }
+      if tooltip_data.drain then
+        beacon.set_tooltip_field{
+          id = tooltip_id + 2,
+          name = {"description.min-energy-consumption"},
+          value = tooltip_data.drain,
+          order = 240
+        }
+      end
+      if source_type == "burner" then
+        local fuel_inventory = source.get_fuel_inventory()
+        local contents = fuel_inventory and not fuel_inventory.is_empty() and fuel_inventory.get_contents()
+        local fuel = contents and "[item=" .. contents[1].name .. "] x " .. tostring(contents[1].count)
+        if fuel then
+          beacon.set_tooltip_field{
+            id = tooltip_id + 2,
+            name = {"gui.fuel"},
+            value = fuel,
+            order = 240
+          }
+        end
+      end
+      if source.temperature then
+        beacon.set_tooltip_field{
+          id = tooltip_id + 2,
+          name = {"description.temperature"},
+          value = {
+            "",
+            perel.parse_si(source.temperature),
+            {"si-unit-degree-celsius"}
+          },
+          order = 240
+        }
+        if tooltip_data.min_working_temperature then
+          beacon.set_tooltip_field{
+            id = tooltip_id + 3,
+            name = {"description.minimum-temperature"},
+            value = tooltip_data.min_working_temperature,
+            order = 240
+          }
+        end
+        if tooltip_data.max_buffer_temperature then
+          beacon.set_tooltip_field{
+            id = tooltip_id + 4,
+            name = {"description.maximum-temperature"},
+            value = tooltip_data.max_buffer_temperature,
+            order = 240
+          }
+        end
+      end
+      if source_type == "fluid" then
+        local fluid = source.get_fluid(energy_source.fluid_box.index)
+        local fluid_prototype = fluid and prototypes.fluid[fluid.name] or energy_source.fluid_box.filter
+        local max_fluid_per_second = energy_source.fluid_usage_per_tick * 60
+        local fluid_name = fluid_prototype and fluid_prototype.localised_name or {"tooltip-category.fluid"}
+        local amount = fluid and fluid.amount or 0
+        beacon.set_tooltip_field{
+          id = tooltip_id + 2,
+          name = {"description.fluid-consumption"},
+          value = {
+            "description.of",
+            {
+              "",
+              ("%d"):format(working and max_fluid_per_second or 0),
+              {"per-second-suffix"}
+            },
+            {
+              "",
+              ("%d"):format(max_fluid_per_second),
+              {"per-second-suffix"}
+            }
+          },
+          order = 240
+        }
+        beacon.set_tooltip_field{
+          id = tooltip_id + 3,
+          name = fluid_name,
+          value = {
+            "description.of",
+            perel.parse_si(amount),
+            perel.parse_si(source.get_fluid_capacity(energy_source.fluid_box.index))
+          },
+          order = 240
+        }
+        if fluid_prototype then
+          beacon.set_tooltip_field{
+            id = tooltip_id + 4,
+            name = {
+              "description.fluid-temperature",
+              fluid_name
+            },
+            value = {
+              "",
+              perel.parse_si(fluid and fluid.temperature or fluid_prototype.default_temperature),
+              {"si-unit-degree-celsius"}
+            },
+            order = 240
+          }
+        end
+        if energy_source.burns_fluid and fluid_prototype and fluid_prototype.fuel_value then
+          beacon.set_tooltip_field{
+            id = tooltip_id + 5,
+            name = {"description.fuel-value"},
+            value = perel.calculate_power(fluid_prototype.fuel_value):sub(1,-2) .. "J",
+            order = 240
+          }
+        elseif not energy_source.burns_fluid and fluid_prototype then
+          beacon.set_tooltip_field{
+            id = tooltip_id + 5,
+            name = {
+              "description.fluid-temperature",
+              fluid_name
+            },
+            value = {
+              "",
+              perel.parse_si(fluid and fluid.temperature or fluid_prototype.default_temperature),
+              {"si-unit-degree-celsius"}
+            },
+            order = 240
+          }
+        end
+        if tooltip_data.minimum_input_temperature then
+          beacon.set_tooltip_field{
+            id = tooltip_id + 6,
+            name = {"description.minimum-input-temperature"},
+            value = tooltip_data.minimum_input_temperature,
+            order = 240
+          }
+        end
+        if tooltip_data.maximum_input_temperature then
+          beacon.set_tooltip_field{
+            id = tooltip_id + 7,
+            name = {"description.maximum-input-temperature"},
+            value = tooltip_data.maximum_input_temperature,
+            order = 240
+          }
+        end
+      end
     end
   end
 end)
-
--- slow polling beacons to check for invalid ones

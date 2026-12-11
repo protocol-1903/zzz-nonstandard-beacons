@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.4
 Date: ????
+  Features:
+    - Reimplemented tooltips using new RuntimeTooltipField
   Bugfixes:
     - Fixed yet another crash wehn adding to existing saves. I swear this is the last one.
 ---------------------------------------------------------------------------------------------------

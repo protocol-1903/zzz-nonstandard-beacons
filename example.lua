@@ -90,7 +90,9 @@ if settings.startup["nsb-include-example-beacons"].value then
       energy_source = {
         type = "fluid",
         effectivity = 1,
-        maximum_temperature = 500,
+        -- maximum_temperature = 200,
+        -- minimum_input_temperature = 25,
+        -- maximum_input_temperature = 400,
         fluid_box = {
           volume = 200,
           pipe_covers = pipecoverspictures(),
@@ -99,8 +101,11 @@ if settings.startup["nsb-include-example-beacons"].value then
             { flow_direction = "input-output", direction = defines.direction.south, position = {0, 1} }
           },
           production_type = "input",
-          filter = "steam"
+          -- filter = "steam"
         },
+        burns_fluid = true,
+        fluid_usage_per_tick = 10,
+        -- scale_fluid_usage = true,
         smoke = {{
           name = "smoke",
           position = {0, 0},
