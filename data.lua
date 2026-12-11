@@ -286,5 +286,14 @@ data:extend{
     action = "lua",
     hidden = true,
     hidden_in_factoriopedia = true
+  },
+  {
+    type = "custom-input",
+    name = "nsb-insert-fuel",
+    key_sequence = "",
+    linked_game_control = "drop-cursor",
+    action = "lua",
+    hidden = true,
+    hidden_in_factoriopedia = true
   }
 }

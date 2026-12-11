@@ -646,8 +646,9 @@ end, event_filter)
 
 --- @param event EventData.on_player_deconstructed_area
 script.on_event(defines.events.on_player_deconstructed_area, function (event)
+  local player = game.get_player(event.player_index) ---@cast player LuaPlayer
   -- quit if alt-deconstructing, or if non-editor (cause editor is the reason this handler exists)
-  if event.alt or game.players[event.player_index].controller_type ~= defines.controllers.editor then return end
+  if event.alt or player.controller_type ~= defines.controllers.editor then return end
   -- recreate deconstruction logic cause... reasons
   local count = event.surface.count_entities_filtered{
     area = event.area,
@@ -681,7 +682,7 @@ end, event_filter)
 
 ---@param event EventData.CustomInputEvent
 script.on_event("nsb-beacon-rotate", function (event)
-  local player = game.players[event.player_index]
+  local player = game.get_player(event.player_index) ---@cast player LuaPlayer
   local entity = player.selected
   if not entity then return end
   if not custom_beacon_prototypes[entity.name] then return end
@@ -690,11 +691,24 @@ end)
 
 ---@param event EventData.CustomInputEvent
 script.on_event("nsb-beacon-rotate-reverse", function (event)
-  local player = game.players[event.player_index]
+  local player = game.get_player(event.player_index) ---@cast player LuaPlayer
   local entity = player.selected
   if not entity then return end
   if not custom_beacon_prototypes[entity.name] then return end
   storage.beacons[entity.unit_number --[[@as uint]]].source.rotate{reverse = true}
+end)
+
+---@param event EventData.CustomInputEvent
+script.on_event("nsb-insert-fuel", function (event)
+  local player = game.get_player(event.player_index) ---@cast player LuaPlayer
+  local entity = player.selected
+  if not entity then return end
+  if not custom_beacon_prototypes[entity.name] then return end
+  local stack = player.cursor_stack
+  if not stack or not stack.valid_for_read or not stack.prototype.fuel_value then return end
+  local source = storage.beacons[entity.unit_number --[[@as uint]]].source
+  if not source.get_fuel_inventory() or not source.get_fuel_inventory().can_insert(stack.name) then return end
+  source.get_fuel_inventory().insert(stack.name)
 end)
 
 local ticks_per_update = 2
