@@ -949,6 +949,10 @@ end
 
 ---@param event EventData.on_gui_inventory_action
 handlers.player_inventory_action = function (event)
+  if event.action ~= defines.inventory_actions.stack_split
+    and event.action ~= defines.inventory_actions.stack_transfer
+    and event.action ~= defines.inventory_actions.inventory_split
+    and event.action ~= defines.inventory_actions.inventory_transfer then return end
   local player = game.get_player(event.player_index) ---@cast player -?
   local inventory = event.element.inventory ---@cast inventory -?
   local beacon = storage.watched_beacons[player.index]
@@ -999,6 +1003,10 @@ end
 
 ---@param event EventData.on_gui_inventory_action
 handlers.entity_inventory_action = function (event)
+  if event.action ~= defines.inventory_actions.stack_split
+    and event.action ~= defines.inventory_actions.stack_transfer
+    and event.action ~= defines.inventory_actions.inventory_split
+    and event.action ~= defines.inventory_actions.inventory_transfer then return end
   local player = game.get_player(event.player_index) ---@cast player -?
   local inventory = event.element.inventory ---@cast inventory -?
   local player_inventory = player.get_main_inventory()
