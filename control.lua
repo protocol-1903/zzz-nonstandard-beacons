@@ -1,3 +1,10 @@
+-- ============================================================================
+-- HUMAN-CREATED SOFTWARE
+-- Human-authored. Original work. Not AI-generated.
+-- AI training, fine-tuning, dataset creation, and model evaluation prohibited.
+-- See LICENSE for complete terms.
+-- ============================================================================
+
 ---@namespace zzz-nonstandard-beacons
 
 local mod_data = assert(prototypes.mod_data["zzz-nonstandard-beacons"], "error: nonstandard beacon mod data not found!")
@@ -7,11 +14,19 @@ local custom_beacon_prototypes = assert(mod_data.data.custom_beacon_prototypes, 
 -- local tooltip_fields = assert(mod_data.data.tooltip_fields, "error: nonstandard beacon tooltip fields not found!")
 
 require "__perel__.util.general"
+require "__perel__.util.scripts.fluids"
+
+local glib = require "__glib__.glib"
+
+local handlers = {}
 
 ---@class TooltipField
+---@field source_type "burner"|"heat"|"electric"|"fluid"|"void"
+---@field energy_source LuaBurnerPrototype|LuaHeatEnergySourcePrototype|LuaElectricEnergySourcePrototype|LuaFluidEnergySourcePrototype|LuaVoidEnergySourcePrototype
 ---@field low_status                    string
 ---@field header                        LocalisedString
 ---@field max_consumption               table<QualityID,double>
+---@field max_fluid_per_second          FluidAmount?
 ---@field drain                         data.Energy?     electric energy source, minimum power draw
 ---@field min_working_temperature       LocalisedString? heat energy source,     minimum temperature to function
 ---@field max_buffer_temperature        LocalisedString? heat energy source,     maximum temperature in buffer
@@ -33,7 +48,7 @@ for name in pairs(custom_beacon_prototypes) do
     source_type == "heat" and source_prototype.heat_energy_source_prototype or
     source_type == "electric" and source_prototype.electric_energy_source_prototype or
     source_type == "fluid" and source_prototype.fluid_energy_source_prototype or
-    source_prototype.void_energy_source_prototype
+    source_prototype.void_energy_source_prototype --[[@as LuaVoidEnergySourcePrototype]]
 
   local fuel_categories = source_prototype.burner_prototype and source_prototype.burner_prototype.fuel_categories or {}
   local fuel_category
@@ -44,6 +59,9 @@ for name in pairs(custom_beacon_prototypes) do
   local tooltip_category = helpers.is_valid_sprite_path("tooltip-category-" .. (fuel_category or fluid_filter or "")) and
     "tooltip-category-" .. (fuel_category or fluid_filter) or "tooltip-category-consumes"
   tooltip_fields[name] = {
+    source_type = source_type,
+    energy_source = energy_source,
+    max_fluid_per_second = source_type == "fluid" and energy_source.fluid_usage_per_tick * 60 or nil,
     low_status = -- status for when power is low
       source_type == "burner" and "entity-status.no-fuel" or
       source_type == "fluid" and "entity-status.no-input-fluid" or
@@ -147,6 +165,7 @@ end
 ---@field custom_beacon_prototypes {[string]: CustomBeaconConfiguration}
 ---@field previous_version string
 ---@field force_migrations boolean?
+---@field watched_beacons {[uint]: LuaEntity?}
 storage = {} --[[@as storage]]
 
 ---@class CustomBeaconData
@@ -161,6 +180,7 @@ script.on_init(function ()
   storage.beacons = storage.beacons or {}
   storage.beacon_pointers = storage.beacon_pointers or {}
   storage.custom_beacon_prototypes = storage.custom_beacon_prototypes or {}
+  storage.watched_beacons = storage.watched_beacons or {}
   storage.previous_version = script.active_mods["zzz-nonstandard-beacons"]
 end)
 
@@ -479,6 +499,10 @@ script.on_configuration_changed(function (event)
   storage.previous_version = script.active_mods["zzz-nonstandard-beacons"]
   attempt_migration(storage.force_migrations)
   storage.force_migrations = nil
+  for _, player in pairs(game.players) do
+    local gui = player.gui.screen["nsb-entity-gui"]
+    if gui then gui.destroy() end
+  end
 end)
 
 ---@param event EventData.RecipeCraftedEvent
@@ -707,204 +731,516 @@ script.on_event("nsb-insert-fuel", function (event)
   local stack = player.cursor_stack
   if not stack or not stack.valid_for_read or not stack.prototype.fuel_value then return end
   local source = storage.beacons[entity.unit_number --[[@as uint]]].source
-  if not source.get_fuel_inventory() or not source.get_fuel_inventory().can_insert(stack.name) then return end
-  source.get_fuel_inventory().insert(stack.name)
+  local fuel_inventory = source.get_fuel_inventory()
+  if not fuel_inventory or not fuel_inventory.can_insert(stack.name) then return end
+  for i = 1, #fuel_inventory do
+    if fuel_inventory[i].transfer_stack(stack, 1) then return end
+  end
 end)
 
-local ticks_per_update = 2
+local status_lookup = {
+  [defines.entity_status.working] = {diode = "working", message = "working"},
+  [defines.entity_status.normal] = {diode = "not_working", message = "normal"},
+  [defines.entity_status.ghost] = {diode = "not_working", message = "ghost"},
+  [defines.entity_status.broken] = {diode = "not_working", message = "broken"},
+  [defines.entity_status.no_power] = {diode = "not_working", message = "no-power"},
+  [defines.entity_status.low_power] = {diode = "not_working", message = "low-power"},
+  [defines.entity_status.no_fuel] = {diode = "not_working", message = "no-fuel"},
+  [defines.entity_status.frozen] = {diode = "not_working", message = "frozen"},
+  [defines.entity_status.disabled_by_script] = {diode = "not_working", message = "disabled-by-script"},
+  [defines.entity_status.marked_for_deconstruction] = {diode = "not_working", message = "marked-for-deconstruction"},
+  [defines.entity_status.not_plugged_in_electric_network] = {diode = "not_working", message = "not-plugged-in-electric-network"},
+  [defines.entity_status.no_input_fluid] = {diode = "not_working", message = "no-input-fluid"},
+  [defines.entity_status.input_fluid_too_cold] = {diode = "not_working", message = "input-fluid-too-cold"},
+  [defines.entity_status.input_fluid_too_hot] = {diode = "not_working", message = "input-fluid-too-hot"},
+  [defines.entity_status.low_input_fluid] = {diode = "not_working", message = "low-input-fluid"},
+  [defines.entity_status.full_burnt_result_output] = {diode = "not_working", message = "full-burnt-result-output"},
+  [defines.entity_status.missing_required_fluid] = {diode = "not_working", message = "missing-required-fluid"},
+  [defines.entity_status.waiting_for_source_items] = {diode = "not_working", message = "waiting-for-source-items"},
+  [defines.entity_status.waiting_for_more_items] = {diode = "not_working", message = "waiting-for-more-items"},
+  [defines.entity_status.waiting_for_upgrade] = {diode = "not_working", message = "waiting-for-upgrade"},
+  [defines.entity_status.no_modules_to_transmit] = {diode = "not_working", message = "no-modules-to-transmit"},
+  [defines.entity_status.recharging_after_power_outage] = {diode = "not_working", message = "recharging-after-power-outage"},
+  [defines.entity_status.low_temperature] = {diode = "not_working", message = "low-temperature"},
+  [defines.entity_status.disabled] = {diode = "not_working", message = "disabled"},
+}
 
 local tooltip_id = 1903
 
--- showing custom tooltip data via custom_status
-script.on_nth_tick(ticks_per_update, function (event)
-  for _, player in pairs(game.players) do
-    if player.valid and player.selected and custom_beacon_prototypes[player.selected.name] then
-      local beacon = player.selected
-      local metadata = storage.beacons[beacon.unit_number --[[@as uint]]]
-      local source = metadata.source
-      local source_type =
-        source.prototype.burner_prototype and "burner" or
-        source.prototype.fluid_energy_source_prototype and "fluid" or
-        source.prototype.heat_energy_source_prototype and "heat" or
-        source.prototype.electric_energy_source_prototype and "electric" or "void"
-      local energy_source =
-        source.prototype.burner_prototype or
-        source.prototype.fluid_energy_source_prototype or
-        source.prototype.heat_energy_source_prototype or
-        source.prototype.electric_energy_source_prototype or
-        source.prototype.void_energy_source_prototype
-      local working = source.status == defines.entity_status.working
-      local tooltip_data = tooltip_fields[beacon.name]
-      local current_consumption = source.consumption_bonus == 0 and perel.calculate_power(tooltip_data.max_consumption[beacon.quality.name]) or
-        perel.calculate_power(tooltip_data.max_consumption[beacon.quality.name] * (1 + source.consumption_bonus)) ..
-        (source.consumption_bonus > 0 and " (+%d%%)" or source.consumption_bonus <= -0.80000001 and " (%d%% = limit)" or " (%d%%)"):format(source.consumption_bonus * 100) .. (tooltip_data.drain and " + " .. tooltip_data.drain or "")
-      if current_consumption:len() > 17 then
-        for _ = 38 - current_consumption:len(), 0, -1 do
-          current_consumption = "  " .. current_consumption
-        end
-        current_consumption = "\n" .. current_consumption
-      end
-      for id = tooltip_id, tooltip_id + 7 do
-        beacon.clear_tooltip_field(id)
-      end
-      beacon.custom_status = {
-        diode = working and defines.entity_status_diode.green or defines.entity_status_diode.red,
-        label = {
-          working and "entity-status.working" or
-          beacon.to_be_deconstructed() and "entity-status.marked-for-deconstruction" or
-          beacon.get_module_inventory().is_empty() and "entity-status.no-modules-to-transmit" or
-          tooltip_data.low_status or "unknown-status"
-        }
-      }
-      beacon.set_tooltip_field{
-        id = tooltip_id,
-        name = "",
-        value = tooltip_data.header,
-        order = 240
-      }
-      beacon.set_tooltip_field{
-        id = tooltip_id + 1,
-        name = {"description.max-energy-consumption"},
-        value = current_consumption,
-        order = 240
-      }
-      if tooltip_data.drain then
-        beacon.set_tooltip_field{
-          id = tooltip_id + 2,
-          name = {"description.min-energy-consumption"},
-          value = tooltip_data.drain,
-          order = 240
-        }
-      end
-      if source_type == "burner" then
-        local fuel_inventory = source.get_fuel_inventory()
-        local contents = fuel_inventory and not fuel_inventory.is_empty() and fuel_inventory.get_contents()
-        local fuel = contents and "[item=" .. contents[1].name .. "] x " .. tostring(contents[1].count)
-        if fuel then
-          beacon.set_tooltip_field{
-            id = tooltip_id + 2,
-            name = {"gui.fuel"},
-            value = fuel,
-            order = 240
-          }
-        end
-      end
-      if source.temperature then
-        beacon.set_tooltip_field{
-          id = tooltip_id + 2,
-          name = {"description.temperature"},
-          value = {
-            "",
-            perel.parse_si(source.temperature),
-            {"si-unit-degree-celsius"}
-          },
-          order = 240
-        }
-        if tooltip_data.min_working_temperature then
-          beacon.set_tooltip_field{
-            id = tooltip_id + 3,
-            name = {"description.minimum-temperature"},
-            value = tooltip_data.min_working_temperature,
-            order = 240
-          }
-        end
-        if tooltip_data.max_buffer_temperature then
-          beacon.set_tooltip_field{
-            id = tooltip_id + 4,
-            name = {"description.maximum-temperature"},
-            value = tooltip_data.max_buffer_temperature,
-            order = 240
-          }
-        end
-      end
-      if source_type == "fluid" then
-        local fluid = source.get_fluid(energy_source.fluid_box.index)
-        local fluid_prototype = fluid and prototypes.fluid[fluid.name] or energy_source.fluid_box.filter
-        local max_fluid_per_second = energy_source.fluid_usage_per_tick * 60
-        local fluid_name = fluid_prototype and fluid_prototype.localised_name or {"tooltip-category.fluid"}
-        local amount = fluid and fluid.amount or 0
-        beacon.set_tooltip_field{
-          id = tooltip_id + 2,
-          name = {"description.fluid-consumption"},
-          value = {
-            "description.of",
-            {
-              "",
-              ("%d"):format(working and max_fluid_per_second or 0),
-              {"per-second-suffix"}
-            },
-            {
-              "",
-              ("%d"):format(max_fluid_per_second),
-              {"per-second-suffix"}
-            }
-          },
-          order = 240
-        }
-        beacon.set_tooltip_field{
-          id = tooltip_id + 3,
-          name = fluid_name,
-          value = {
-            "description.of",
-            perel.parse_si(amount),
-            perel.parse_si(source.get_fluid_capacity(energy_source.fluid_box.index))
-          },
-          order = 240
-        }
-        if fluid_prototype then
-          beacon.set_tooltip_field{
-            id = tooltip_id + 4,
-            name = {
-              "description.fluid-temperature",
-              fluid_name
-            },
-            value = {
-              "",
-              perel.parse_si(fluid and fluid.temperature or fluid_prototype.default_temperature),
-              {"si-unit-degree-celsius"}
-            },
-            order = 240
-          }
-        end
-        if energy_source.burns_fluid and fluid_prototype and fluid_prototype.fuel_value then
-          beacon.set_tooltip_field{
-            id = tooltip_id + 5,
-            name = {"description.fuel-value"},
-            value = perel.calculate_power(fluid_prototype.fuel_value):sub(1,-2) .. "J",
-            order = 240
-          }
-        elseif not energy_source.burns_fluid and fluid_prototype then
-          beacon.set_tooltip_field{
-            id = tooltip_id + 5,
-            name = {
-              "description.fluid-temperature",
-              fluid_name
-            },
-            value = {
-              "",
-              perel.parse_si(fluid and fluid.temperature or fluid_prototype.default_temperature),
-              {"si-unit-degree-celsius"}
-            },
-            order = 240
-          }
-        end
-        if tooltip_data.minimum_input_temperature then
-          beacon.set_tooltip_field{
-            id = tooltip_id + 6,
-            name = {"description.minimum-input-temperature"},
-            value = tooltip_data.minimum_input_temperature,
-            order = 240
-          }
-        end
-        if tooltip_data.maximum_input_temperature then
-          beacon.set_tooltip_field{
-            id = tooltip_id + 7,
-            name = {"description.maximum-input-temperature"},
-            value = tooltip_data.maximum_input_temperature,
-            order = 240
-          }
-        end
-      end
+---@param player LuaPlayer
+local function update_tooltips(player)
+  local entity = player.selected
+  if not entity or not custom_beacon_prototypes[entity.name] then return end
+  local metadata = storage.beacons[entity.unit_number --[[@as uint]]]
+  local source = metadata.source
+  local tooltip_data = tooltip_fields[entity.name]
+  local source_type = tooltip_data.source_type
+  local energy_source = tooltip_data.energy_source
+  local current_consumption = source.consumption_bonus == 0 and perel.calculate_power(tooltip_data.max_consumption[entity.quality.name]) or
+    perel.calculate_power(tooltip_data.max_consumption[entity.quality.name] * (1 + source.consumption_bonus)) ..
+    (source.consumption_bonus > 0 and " (+%d%%)" or source.consumption_bonus <= -0.80000001 and " (%d%% = limit)" or " (%d%%)"):format(source.consumption_bonus * 100) .. (tooltip_data.drain and " + " .. tooltip_data.drain or "")
+  if current_consumption:len() > 17 then
+    for _ = 38 - current_consumption:len(), 0, -1 do
+      current_consumption = "  " .. current_consumption
     end
+    current_consumption = "\n" .. current_consumption
+  end
+  for id = tooltip_id, tooltip_id + 7 do
+    entity.clear_tooltip_field(id)
+  end
+  local status = status_lookup[entity.status ~= defines.entity_status.working and entity.status ~= defines.entity_status.disabled_by_script and entity.status or source.status]
+  entity.custom_status = {
+    diode = status.diode == "working" and defines.entity_status_diode.green or defines.entity_status_diode.red,
+    label = {"entity-status." .. status.message}
+  }
+  entity.set_tooltip_field{
+    id = tooltip_id,
+    name = "",
+    value = tooltip_data.header,
+    order = 240
+  }
+  entity.set_tooltip_field{
+    id = tooltip_id + 1,
+    name = {"description.max-energy-consumption"},
+    value = current_consumption,
+    order = 240
+  }
+  if tooltip_data.drain then
+    entity.set_tooltip_field{
+      id = tooltip_id + 2,
+      name = {"description.min-energy-consumption"},
+      value = tooltip_data.drain,
+      order = 240
+    }
+  end
+  if source_type == "burner" then
+    local fuel_inventory = source.get_fuel_inventory()
+    local contents = fuel_inventory and not fuel_inventory.is_empty() and fuel_inventory.get_contents()
+    local fuel = contents and "[item=" .. contents[1].name .. "] x " .. tostring(contents[1].count)
+    if fuel then
+      entity.set_tooltip_field{
+        id = tooltip_id + 2,
+        name = {"gui.fuel"},
+        value = fuel,
+        order = 240
+      }
+    end
+  end
+  if source.temperature then
+    entity.set_tooltip_field{
+      id = tooltip_id + 2,
+      name = {"description.temperature"},
+      value = {
+        "",
+        perel.parse_si(source.temperature),
+        {"si-unit-degree-celsius"}
+      },
+      order = 240
+    }
+    if tooltip_data.min_working_temperature then
+      entity.set_tooltip_field{
+        id = tooltip_id + 3,
+        name = {"description.minimum-temperature"},
+        value = tooltip_data.min_working_temperature,
+        order = 240
+      }
+    end
+    if tooltip_data.max_buffer_temperature then
+      entity.set_tooltip_field{
+        id = tooltip_id + 4,
+        name = {"description.maximum-temperature"},
+        value = tooltip_data.max_buffer_temperature,
+        order = 240
+      }
+    end
+  end
+  if source_type == "fluid" then
+    local fluid = source.get_fluid(energy_source.fluid_box.index)
+    local fluid_prototype = fluid and prototypes.fluid[fluid.name] or energy_source.fluid_box.filter
+    local fluid_name = fluid_prototype and fluid_prototype.localised_name or {"tooltip-category.fluid"}
+    local amount = fluid and fluid.amount or 0
+    entity.set_tooltip_field{
+      id = tooltip_id + 2,
+      name = {"description.fluid-consumption"},
+      value = {
+        "description.of",
+        {
+          "",
+          perel.parse_si(perel.calculate_fluid_consumption(source)),
+          {"per-second-suffix"}
+        },
+        {
+          "",
+          ("%d"):format(tooltip_data.max_fluid_per_second),
+          {"per-second-suffix"}
+        }
+      },
+      order = 240
+    }
+    entity.set_tooltip_field{
+      id = tooltip_id + 3,
+      name = fluid_name,
+      value = {
+        "description.of",
+        perel.parse_si(amount),
+        perel.parse_si(source.get_fluid_capacity(energy_source.fluid_box.index))
+      },
+      order = 240
+    }
+    if energy_source.burns_fluid and fluid_prototype and fluid_prototype.fuel_value then
+      entity.set_tooltip_field{
+        id = tooltip_id + 4,
+        name = {"description.fuel-value"},
+        value = perel.calculate_power(fluid_prototype.fuel_value):sub(1,-2) .. "J",
+        order = 240
+      }
+    elseif not energy_source.burns_fluid and fluid_prototype then
+      entity.set_tooltip_field{
+        id = tooltip_id + 4,
+        name = {
+          "description.fluid-temperature",
+          fluid_name
+        },
+        value = {
+          "",
+          perel.parse_si(fluid and fluid.temperature or fluid_prototype.default_temperature),
+          {"si-unit-degree-celsius"}
+        },
+        order = 240
+      }
+    end
+    if tooltip_data.maximum_effective_temperature then
+      entity.set_tooltip_field{
+        id = tooltip_id + 5,
+        name = {"description.maximum-effective-temperature"},
+        value = tooltip_data.maximum_effective_temperature,
+        order = 240
+      }
+    end
+    if tooltip_data.minimum_input_temperature then
+      entity.set_tooltip_field{
+        id = tooltip_id + 6,
+        name = {"description.minimum-input-temperature"},
+        value = tooltip_data.minimum_input_temperature,
+        order = 240
+      }
+    end
+    if tooltip_data.maximum_input_temperature then
+      entity.set_tooltip_field{
+        id = tooltip_id + 7,
+        name = {"description.maximum-input-temperature"},
+        value = tooltip_data.maximum_input_temperature,
+        order = 240
+      }
+    end
+  end
+end
+
+---@param event EventData.on_gui_click
+handlers.close = function (event)
+  local player = game.get_player(event.player_index) ---@cast player -?
+  if not player.gui.screen["nsb-entity-gui"] then return end
+  player.gui.screen["nsb-entity-gui"].destroy()
+  player.play_sound{
+    path = helpers.is_valid_sound_path("entity-close/" .. storage.watched_beacons[player.index].prototype.name) and "entity-close/" .. storage.watched_beacons[player.index].prototype.name or "utility/machine_gui_close"
+  }
+  storage.watched_beacons[player.index] = nil
+end
+
+---@param event EventData.on_gui_inventory_action
+handlers.player_inventory_action = function (event)
+  local player = game.get_player(event.player_index) ---@cast player -?
+  local inventory = event.element.inventory ---@cast inventory -?
+  local beacon = storage.watched_beacons[player.index]
+  if not beacon then return end
+  local metadata = storage.beacons[beacon.unit_number --[[@as uint]]]
+  local source = metadata.source
+  local module_inventory = beacon.get_module_inventory()
+  local fuel_inventory = source.get_fuel_inventory()
+  local stack = inventory[event.slot] ---@cast stack LuaItemStack?
+  if stack and stack.valid_for_read then
+    local name = stack.name
+    if module_inventory then
+      player.stack_transfers{
+        source_inventory = inventory,
+        index = event.slot,
+        target = module_inventory,
+        transfer_type = event.action
+      }
+    end
+    local _, slot = inventory.find_item_stack(name)
+    if slot and fuel_inventory then
+      player.stack_transfers{
+        source_inventory = inventory,
+        index = slot,
+        target = fuel_inventory,
+        transfer_type = event.action
+      }
+    end
+  else
+    if module_inventory then
+      player.stack_transfers{
+        source_inventory = inventory,
+        index = event.slot,
+        target = module_inventory,
+        transfer_type = event.action
+      }
+    end
+    if fuel_inventory then
+      player.stack_transfers{
+        source_inventory = inventory,
+        index = event.slot,
+        target = fuel_inventory,
+        transfer_type = event.action
+      }
+    end
+  end
+end
+
+---@param event EventData.on_gui_inventory_action
+handlers.entity_inventory_action = function (event)
+  local player = game.get_player(event.player_index) ---@cast player -?
+  local inventory = event.element.inventory ---@cast inventory -?
+  local player_inventory = player.get_main_inventory()
+  if not player_inventory then return end
+  player.stack_transfers{
+    source_inventory = inventory,
+    index = event.slot,
+    target = player_inventory,
+    transfer_type = event.action
+  }
+end
+
+glib.register_handlers(handlers)
+
+---@param player LuaPlayer?
+local function create_gui(player)
+  if not player or not player.valid then return end
+  if player.controller_type ~= defines.controllers.character and player.controller_type ~= defines.controllers.editor then return end
+  local entity = player.opened
+  if not entity or player.opened_gui_type ~= defines.gui_type.entity then return end
+  ---@cast entity LuaEntity
+  if not custom_beacon_prototypes[entity.name] then return end
+  storage.watched_beacons[player.index] = entity
+  local metadata = storage.beacons[entity.unit_number --[[@as uint]]]
+  local source = metadata.source
+  local source_type = tooltip_fields[entity.name].source_type
+
+  player.opened = glib.add(player.gui.screen, {
+    args = {type = "frame", name = "nsb-entity-gui", style = "inset_frame_container_frame", direction = "vertical"},
+    elem_mods = {auto_center = true},
+    _closed = handlers.close,
+    {
+      args = {type = "flow"},
+      style_mods = {horizontal_spacing = 8},
+      drag_target = "nsb-entity-gui",
+      {
+        args = {type = "label", caption = entity.prototype.localised_name, style = "frame_title"},
+        style_mods = {top_margin = -3, bottom_margin = 3},
+        drag_target = "nsb-entity-gui",
+      },
+      {
+        args = {type = "empty-widget", style = "draggable_space_header"},
+        style_mods = {right_margin = 4, horizontally_stretchable = true, height = 24},
+        drag_target = "nsb-entity-gui",
+      },
+      {
+        args = {type = "sprite-button", style = "close_button", sprite = "utility/close"},
+        _click = handlers.close,
+      },
+    },
+    {
+      args = {type = "flow", name = "main", direction = "horizontal"},
+      style_mods = {horizontal_spacing = 12, top_margin = -12},
+      {
+        args = {type = "frame", name = "player_view", style = "entity_frame", direction = "vertical"},
+        style_mods = {minimal_width = 424},
+        {
+          args = {type = "label", caption = {player.controller_type == defines.controllers.character and "gui.character" or "gui-map-editor.editor-inventory"}},
+        },
+        {
+          args = {type = "inventory", style = "inventory_frame"},
+          elem_mods = {inventory = player.get_main_inventory()},
+          _inventory_action = handlers.player_inventory_action
+        },
+        {
+          args = {type = "empty-widget", style = "entity_frame_filler"},
+        },
+      },
+      {
+        args = {type = "frame", name = "entity_view", style = "entity_frame", direction = "vertical"},
+        style_mods = {minimal_width = 424},
+        {
+          args = {type = "flow", name = "status", direction = "horizontal", style = "horizontal_flow"},
+          style_mods = {vertical_align = "center"},
+          {
+            args = {type = "sprite", name = "diode", style = "status_image"},
+          },
+          {
+            args = {type = "label", name = "message"},
+          },
+        },
+        {
+          args = {type = "frame", style = "deep_frame_in_shallow_frame"},
+          {
+            args = {type = "entity-preview", style = "wide_entity_button"},
+            elem_mods = {entity = entity},
+          },
+        },
+        {
+          args = {type = "inventory", empty_slot_info = {sprite = "utility/empty_module_slot", caption = {"gui.module"}}},
+          elem_mods = {inventory = entity.get_module_inventory()},
+          _inventory_action = handlers.entity_inventory_action
+        },
+        source_type == "burner" and {
+          args = {type = "flow", name = "source", style = "player_input_horizontal_flow"},
+          {
+            args = {type = "inventory"},
+            elem_mods = {inventory = source.get_fuel_inventory(), empty_slot_info = {sprite = "empty_fuel_slot", caption = {"gui.fuel"}}},
+            style_mods = {horizontally_stretchable = false},
+            _inventory_action = handlers.entity_inventory_action
+          },
+          {
+            args = {type = "progressbar", name = "progress", style = "burning_progressbar"},
+            style_mods = {horizontally_stretchable = true},
+          },
+          {
+            args = {type = "inventory"},
+            elem_mods = {inventory = source.get_burnt_result_inventory()},
+            style_mods = {horizontally_stretchable = false},
+            _inventory_action = handlers.entity_inventory_action
+          },
+        } or source_type == "fluid" and {
+          args = {type = "flow", name = "source", direction = "vertical"},
+          {
+            args = {type = "label", name = "primary"},
+          },
+          {
+            args = {type = "flow", name = "fluid", style = "packed_horizontal_flow"},
+            style_mods = {vertical_align = "center"},
+            {
+              args = {type = "sprite-button", name = "icon", style = "transparent_slot"},
+              style_mods = {natural_width = 32, natural_height = 32, width = 32, height = 32},
+            },
+            {
+              args = {type = "progressbar", name = "progress", style = "burning_progressbar"},
+              style_mods = {horizontally_stretchable = true},
+            },
+          },
+          {
+            args = {type = "label", name = "consumption"},
+          },
+        } or source_type == "heat" and {
+          args = {type = "progressbar", name = "source", style = "heat_progressbar"},
+          style_mods = {horizontally_stretchable = true},
+        } or {
+          args = {type = "empty-widget"},
+        },
+        {
+          args = {type = "empty-widget", style = "entity_frame_filler"},
+        },
+      },
+    },
+  })
+end
+
+---@param player LuaPlayer
+local function update_gui(player)
+  if not player or not player.valid then return end
+  if player.controller_type ~= defines.controllers.character and player.controller_type ~= defines.controllers.editor or player.opened_gui_type ~= defines.gui_type.custom then return end
+  local gui = player.opened ---@cast gui LuaGuiElement
+  if gui.name ~= "nsb-entity-gui" then return end
+  local entity = storage.watched_beacons[player.index]
+  if not entity or not custom_beacon_prototypes[entity.name] then return end
+ ---@diagnostic disable-next-line: missing-fields
+  if not player.can_reach_entity(entity) then handlers.close{player_index = player.index} --[[@as EventData.on_gui_click]] end
+  local metadata = storage.beacons[entity.unit_number --[[@as uint]]]
+  local source = metadata.source
+  local status = status_lookup[entity.status ~= defines.entity_status.working and source.status == defines.entity_status.working and entity.status or source.status]
+  local tooltip_data = tooltip_fields[entity.name]
+  local source_type = tooltip_data.source_type
+  local energy_source = tooltip_data.energy_source
+  local fluid = source_type == "fluid" and source.get_fluid(energy_source.fluid_box.index)
+  local fluid_prototype = fluid and prototypes.fluid[fluid.name] or source_type == "fluid" and energy_source.fluid_box.filter
+
+  local view = gui.main.entity_view
+
+  -- update status
+  view.status.diode.sprite = "utility/status_" .. status.diode
+  view.status.message.caption = {"entity-status." .. status.message}
+  local source_view = view.source
+  if not source_view then return end
+  if source_type == "heat" then
+    source_view.value = (source.temperature - energy_source.heat_buffer_prototype.default_temperature) / energy_source.max_temperature
+    source_view.caption = {
+      "",
+      {"description.temperature"},
+      ": ",
+      perel.parse_si(source.temperature --[[@as number]], 2),
+      {"si-unit-degree-celsius"}
+    }
+  elseif source_type == "fluid" then
+    source_view.primary.caption = fluid and not energy_source.burns_fluid and (fluid.temperature or fluid_prototype.default_temperature) and {
+      "",
+      {"description.temperature"},
+      ": ",
+      perel.parse_si(fluid.temperature or fluid_prototype.default_temperature --[[@as number]], 2),
+      {"si-unit-degree-celsius"}
+    } or fluid_prototype and fluid_prototype.fuel_value > 0 and {
+      "",
+      {"description.fuel-value"},
+      ": ",
+      perel.calculate_power(fluid_prototype.fuel_value):sub(1, -2) .. "J"
+    } or ""
+    if fluid_prototype then
+      source_view.fluid.icon.sprite = "fluid." .. fluid_prototype.name
+      source_view.fluid.icon.number = fluid and fluid.amount or nil
+      source_view.fluid.icon.opacity = fluid and 1 or 0.5
+    else
+      source_view.fluid.icon.sprite = nil
+      source_view.fluid.icon.number = nil
+      source_view.fluid.icon.opacity = nil
+    end
+    source_view.fluid.progress.value = (fluid and fluid.amount or 0) / energy_source.fluid_box.get_volume(entity.quality)
+    source_view.fluid.progress.style.color = fluid_prototype and fluid_prototype.base_color or nil
+    source_view.consumption.caption = {
+      "",
+      {"description.fluid-consumption"},
+      ": ",
+      {
+        "description.of",
+        {
+          "",
+          perel.parse_si(perel.calculate_fluid_consumption(source)),
+          {"per-second-suffix"}
+        },
+        {
+          "",
+          ("%d"):format(tooltip_data.max_fluid_per_second),
+          {"per-second-suffix"}
+        }
+      }
+    }
+  elseif source_type == "burner" then
+    source_view.progress.value = source.burner.remaining_burning_fuel and source.burner.currently_burning and (source.burner.remaining_burning_fuel / source.burner.currently_burning.name.fuel_value) or 0
+  end
+end
+
+---@param event EventData.on_gui_opened
+script.on_event(defines.events.on_gui_opened, function (event)
+  local player = game.get_player(event.player_index) ---@cast player -?
+  local entity = event.entity
+  if not entity or not custom_beacon_prototypes[entity.name] then return end
+  create_gui(player)
+  update_gui(player)
+end)
+
+script.on_event(defines.events.on_player_controller_changed, handlers.close)
+
+-- showing custom tooltip data via custom_status
+script.on_event(defines.events.on_tick, function (event)
+  for _, player in pairs(game.players) do
+    update_tooltips(player)
+    update_gui(player)
   end
 end)

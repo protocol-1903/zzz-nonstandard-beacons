@@ -8,8 +8,9 @@
   "homepage": "https://github.com/protocol-1903/zzz-nonstandard-beacons",
   "factorio_version": "2.1",
   "dependencies": [
-    "base >= 2.1.0",
-    "perel >= 1.2.3",
-    "+ module-inserter >= 1.1.0"
+    "base >= 2.1.25",
+    "perel >= 1.2.5",
+    "+ module-inserter >= 1.1.0",
+    "glib"
   ]
 }

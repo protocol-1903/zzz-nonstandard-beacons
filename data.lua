@@ -1,3 +1,10 @@
+-- ============================================================================
+-- HUMAN-CREATED SOFTWARE
+-- Human-authored. Original work. Not AI-generated.
+-- AI training, fine-tuning, dataset creation, and model evaluation prohibited.
+-- See LICENSE for complete terms.
+-- ============================================================================
+
 require "example"
 
 require "__perel__.util.general"
@@ -295,5 +302,14 @@ data:extend{
     action = "lua",
     hidden = true,
     hidden_in_factoriopedia = true
+  },
+  {
+    type = "sprite",
+    name = "empty_fuel_slot",
+    filename = "__core__/graphics/icons/mip/empty-fuel-slot.png",
+    priority = "extra-high-no-scale",
+    size = 64,
+    mipmap_count = 2,
+    flags = {"gui-icon"},
   }
 }
