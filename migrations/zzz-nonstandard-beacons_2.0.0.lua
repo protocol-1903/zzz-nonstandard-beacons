@@ -9,6 +9,6 @@ if not storage.previous_version or storage.previous_version == script.active_mod
 storage.deathrattles = nil
 storage.custom_beacon_prototypes = storage.modded_beacons or {}
 for index, value in pairs(storage.custom_beacon_prototypes) do
-  storage.custom_beacon_prototypes[index] = {uses_module_effects = value --[[@as boolean]]}
+  storage.custom_beacon_prototypes[index] = { uses_module_effects = value --[[@as boolean]] }
 end
 storage.modded_beacons = nil

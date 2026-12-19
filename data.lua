@@ -54,8 +54,8 @@ NonstandardBeacons.process = function()
       ---@diagnostic disable-next-line: missing-fields
       local custom_beacon_configuration = {} --[[@as CustomBeaconConfiguration]]
 
-      event_filter[#event_filter+1] = {filter = "name", name = p}
-      deconstruction_filter[#deconstruction_filter+1] = p
+      event_filter[#event_filter + 1] = { filter = "name", name = p }
+      deconstruction_filter[#deconstruction_filter + 1] = p
       custom_beacon_prototypes[p] = custom_beacon_configuration
 
       custom_beacon_configuration.uses_module_effects = effect_receiver.uses_module_effects or false
@@ -64,18 +64,18 @@ NonstandardBeacons.process = function()
       uses_module_effects = uses_module_effects or custom_beacon_configuration.uses_module_effects
 
       -- create energy source entity, storing the 'disabled' localisation to simplify runtime scripting
-      data:extend{{
+      data:extend { {
         type = "assembling-machine",
         name = p .. "-source",
-        localised_name = prototype.localised_name or {"?", {"item-name." .. p}, {"entity-name." .. p}},
-        localised_description = prototype.localised_description or {"?", {"item-description." .. p}, {"entity-description." .. p}},
+        localised_name = prototype.localised_name or { "?", { "item-name." .. p }, { "entity-name." .. p } },
+        localised_description = prototype.localised_description or { "?", { "item-description." .. p }, { "entity-description." .. p } },
         icon = prototype.icon,
         minable = prototype.minable,
         icon_size = prototype.icon_size,
         icons = prototype.icons,
         energy_usage = prototype.energy_usage,
         energy_source = prototype.energy_source,
-        crafting_categories = {"nsb-filler-category"},
+        crafting_categories = { "nsb-filler-category" },
         fixed_recipe = recipe or "nsb-filler-recipe",
         fluid_boxes = source_fluidboxes,
         crafting_speed = 1,
@@ -88,42 +88,42 @@ NonstandardBeacons.process = function()
           "not-deconstructable",
           "no-copy-paste",
           "not-upgradable",
-          "placeable-neutral"
+          "placeable-neutral",
         },
-        icon_draw_specification = {scale = 0, scale_for_many = 0},
-        icons_positioning = {{inventory_index = defines.inventory.crafter_modules, scale = 0}},
+        icon_draw_specification = { scale = 0, scale_for_many = 0 },
+        icons_positioning = { { inventory_index = defines.inventory.crafter_modules, scale = 0 } },
         selectable_in_game = false,
         allow_copy_paste = false,
         effect_receiver = {
           uses_beacon_effects = effect_receiver.uses_beacon_effects or false,
           uses_module_effects = effect_receiver.uses_module_effects or false,
-          uses_surface_effects = effect_receiver.uses_surface_effects or false
+          uses_surface_effects = effect_receiver.uses_surface_effects or false,
         },
         module_slots = effect_receiver.uses_module_effects and prototype.module_slots or 0, -- only copy if it uses module effects
-        allowed_effects = {"consumption", "pollution", "speed", "productivity", "quality"},
+        allowed_effects = { "consumption", "pollution", "speed", "productivity", "quality" },
         quality_affects_energy_usage = true,
         collision_box = prototype.collision_box,
         collision_mask = { layers = {} },
         selection_box = prototype.selection_box,
         selection_priority = (prototype.selection_priority or 50) - 1,
         hidden = true,
-        hidden_in_factoriopedia = true
-      }}
+        hidden_in_factoriopedia = true,
+      } }
 
       local source = data.raw["assembling-machine"][p .. "-source"]
 
       -- change the beacon to be non-interactible by inserters if burner powered
       if prototype.energy_source.type == "burner" then
         prototype.flags = prototype.flags or {}
-        prototype.flags[#prototype.flags+1] = "no-automated-item-insertion"
-        prototype.flags[#prototype.flags+1] = "no-automated-item-removal"
+        prototype.flags[#prototype.flags + 1] = "no-automated-item-insertion"
+        prototype.flags[#prototype.flags + 1] = "no-automated-item-removal"
       else -- allow module insertion if not a burner
-        source.flags[#source.flags+1] = "no-automated-item-insertion"
-        source.flags[#source.flags+1] = "no-automated-item-removal"
+        source.flags[#source.flags + 1] = "no-automated-item-insertion"
+        source.flags[#source.flags + 1] = "no-automated-item-removal"
       end
 
       -- override the energy source
-      prototype.energy_source = {type = "void"}
+      prototype.energy_source = { type = "void" }
 
       -- clear custom flags
       prototype.effect_receiver = nil
@@ -133,11 +133,11 @@ NonstandardBeacons.process = function()
       -- module/beacon effectiveness on the beacon
       fields[#fields + 1] = source.module_slots > 0 and {
         name = "",
-        value = {"custom-tooltip.affected-by-modules"}
+        value = { "custom-tooltip.affected-by-modules" },
       } or nil
       fields[#fields + 1] = effect_receiver and effect_receiver.uses_beacon_effects and {
         name = "",
-        value = {"custom-tooltip.affected-by-beacons"}
+        value = { "custom-tooltip.affected-by-beacons" },
       } or nil
 
       prototype.custom_tooltip_fields = #fields ~= 0 and fields or nil
@@ -158,29 +158,29 @@ NonstandardBeacons.process = function()
   end
 end
 
-data:extend{
+data:extend {
   {
     type = "recipe-category",
     name = "nsb-filler-category",
     hidden = true,
-    hidden_in_factoriopedia = true
+    hidden_in_factoriopedia = true,
   },
   {
     type = "recipe",
     name = "nsb-filler-recipe",
     icon = util.empty_icon().icon,
-    categories = {"nsb-filler-category"},
+    categories = { "nsb-filler-category" },
     hidden = true,
-    hidden_in_factoriopedia = true
+    hidden_in_factoriopedia = true,
   },
   { -- hidden recipe used to check if machine is working
     type = "recipe",
     name = "nsb-internal-recipe",
     icon = util.empty_icon().icon,
-    categories = {"nsb-filler-category"},
+    categories = { "nsb-filler-category" },
     raise_on_crafted = true,
     hidden = true,
-    hidden_in_factoriopedia = true
+    hidden_in_factoriopedia = true,
   },
   { -- hidden item for signals, can use existing item but this one is garunteed to work
     type = "item",
@@ -188,13 +188,13 @@ data:extend{
     icon = util.empty_icon().icon,
     stack_size = 1,
     hidden = true,
-    hidden_in_factoriopedia = true
+    hidden_in_factoriopedia = true,
   },
   { -- hidden assembling machine to craft the aforementioned recipe
     type = "assembling-machine",
     name = "nsb-internal-manager",
     icon = util.empty_icon().icon,
-    collision_mask = {layers = {}},
+    collision_mask = { layers = {} },
     flags = {
       "placeable-off-grid",
       "not-repairable",
@@ -205,24 +205,24 @@ data:extend{
       "not-upgradable",
       "placeable-neutral",
       "no-automated-item-removal",
-      "no-automated-item-insertion"
+      "no-automated-item-insertion",
     },
     allow_copy_paste = false,
     selectable_in_game = false,
     energy_usage = "1W",
-    energy_source = {type = "void"},
-    crafting_categories = {"nsb-filler-category"},
+    energy_source = { type = "void" },
+    crafting_categories = { "nsb-filler-category" },
     fixed_recipe = "nsb-internal-recipe",
     crafting_speed = 60,
     hidden = true,
-    hidden_in_factoriopedia = true
+    hidden_in_factoriopedia = true,
   },
   { -- hidden proxy container to monitor module inventory
     type = "proxy-container",
     name = "nsb-internal-monitor",
     icon = util.empty_icon().icon,
     draw_inventory_content = false,
-    collision_mask = {layers = {}},
+    collision_mask = { layers = {} },
     flags = {
       "not-rotatable",
       "placeable-neutral",
@@ -232,20 +232,20 @@ data:extend{
       "not-deconstructable",
       "not-blueprintable",
       "hide-alt-info",
-      "not-upgradable"
+      "not-upgradable",
     },
     allow_copy_paste = false,
     selectable_in_game = false,
     hidden = true,
-    hidden_in_factoriopedia = true
+    hidden_in_factoriopedia = true,
   },
   { -- hidden combinator to mimic negative of network state
     type = "constant-combinator",
     name = "nsb-internal-mimic",
     icon = util.empty_icon().icon,
-    collision_mask = {layers = {}},
-    activity_led_light_offsets = {{0, 0}, {0, 0}, {0, 0}, {0, 0}},
-    circuit_wire_connection_points = {{wire = {}, shadow = {}}, {wire = {}, shadow = {}}, {wire = {}, shadow = {}}, {wire = {}, shadow = {}}},
+    collision_mask = { layers = {} },
+    activity_led_light_offsets = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } },
+    circuit_wire_connection_points = { { wire = {}, shadow = {} }, { wire = {}, shadow = {} }, { wire = {}, shadow = {} }, { wire = {}, shadow = {} } },
     flags = {
       "not-rotatable",
       "placeable-neutral",
@@ -255,12 +255,12 @@ data:extend{
       "not-deconstructable",
       "not-blueprintable",
       "hide-alt-info",
-      "not-upgradable"
+      "not-upgradable",
     },
     allow_copy_paste = false,
     selectable_in_game = false,
     hidden = true,
-    hidden_in_factoriopedia = true
+    hidden_in_factoriopedia = true,
   },
   { -- smuggle some simple data to runtime
     type = "mod-data",
@@ -269,10 +269,10 @@ data:extend{
       event_filter = event_filter,
       deconstruction_filter = deconstruction_filter,
       custom_beacon_prototypes = custom_beacon_prototypes,
-      tooltip_fields = tooltip_fields
+      tooltip_fields = tooltip_fields,
     },
     hidden = true,
-    hidden_in_factoriopedia = true
+    hidden_in_factoriopedia = true,
   },
   { -- custom rotation handler for beacons
     type = "custom-input",
@@ -282,7 +282,7 @@ data:extend{
     include_selected_prototype = true,
     action = "lua",
     hidden = true,
-    hidden_in_factoriopedia = true
+    hidden_in_factoriopedia = true,
   },
   { -- custom counterrotation handler for beacons
     type = "custom-input",
@@ -292,7 +292,7 @@ data:extend{
     include_selected_prototype = true,
     action = "lua",
     hidden = true,
-    hidden_in_factoriopedia = true
+    hidden_in_factoriopedia = true,
   },
   {
     type = "custom-input",
@@ -301,7 +301,7 @@ data:extend{
     linked_game_control = "drop-cursor",
     action = "lua",
     hidden = true,
-    hidden_in_factoriopedia = true
+    hidden_in_factoriopedia = true,
   },
   {
     type = "sprite",
@@ -310,6 +310,6 @@ data:extend{
     priority = "extra-high-no-scale",
     size = 64,
     mipmap_count = 2,
-    flags = {"gui-icon"},
-  }
+    flags = { "gui-icon" },
+  },
 }

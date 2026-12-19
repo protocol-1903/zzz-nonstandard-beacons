@@ -10,13 +10,13 @@ for index, metadata in pairs(storage) do
 
   if beacon.valid and source.valid then
     storage[index] = nil
-    local manager = beacon.surface.create_entity{
+    local manager = beacon.surface.create_entity {
       name = "nsb-internal-manager",
       position = beacon.position,
-      force = beacon.force
+      force = beacon.force,
     }
-    
-    storage[index] = {beacon = beacon, source = source, manager = manager}
+
+    storage[index] = { beacon = beacon, source = source, manager = manager }
   else
     if beacon.valid then beacon.destroy() end
     if source.valid then source.destroy() end

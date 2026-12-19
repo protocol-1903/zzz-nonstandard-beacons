@@ -20,10 +20,10 @@ for index, metadata in pairs(storage) do
 
         beacon.order_deconstruction(beacon.force)
 
-        local source_2 = source.surface.create_entity{
+        local source_2 = source.surface.create_entity {
           name = beacon.name .. "-source",
           position = beacon.position,
-          force = beacon.force
+          force = beacon.force,
         }
 
         -- connect source and manager
@@ -33,17 +33,17 @@ for index, metadata in pairs(storage) do
         local source_behaviour = source_2.get_or_create_control_behavior()
 
         source_behaviour.circuit_read_working = true
-        source_behaviour.circuit_working_signal = {type = "item", name = "nsb-internal-item"}
+        source_behaviour.circuit_working_signal = { type = "item", name = "nsb-internal-item" }
 
         if source.prototype.heat_energy_source_prototype then
           source_2.temperature = source.temperature
         elseif source.prototype.fluid_energy_source_prototype then
           source_2.setfluid(1, source.get_fluid(1))
         else -- must be a burner
-          source_2.get_fuel_inventory().insert{
+          source_2.get_fuel_inventory().insert {
             name = source.get_fuel_inventory()[1].name,
             count = source.get_fuel_inventory()[1].count,
-            quality = source.get_fuel_inventory()[1].quality
+            quality = source.get_fuel_inventory()[1].quality,
           }
         end
 
